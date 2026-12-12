@@ -1,0 +1,6 @@
+{
+  "name": "Hexago Park - Petualangan Satwa Cilik",
+  "description": "Prototipe Layar Judul dan Adegan Prolog Interaktif game edukasi anak Hexago Park untuk usia 4-6 tahun.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
