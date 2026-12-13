@@ -1,14 +1,8 @@
-[
-  {
-    "relation": [
-      "delegate_permission/common.handle_all_urls"
-    ],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "GANTI_DENGAN_PACKAGE_NAME_APK_ANDA_CONTOH_APP_VERCEL_JEJAK_SOBAT_TWA",
-      "sha256_cert_fingerprints": [
-        "GANTI_DENGAN_SHA256_CERT_FINGERPRINT_DARI_PWABUILDER_ATAU_KEYSTORE_APK"
-      ]
-    }
-  }
-]
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.jejak_sobat.twa",
+        "sha256_cert_fingerprints": ["BC:4E:19:93:76:02:B8:E1:0F:9E:9C:9C:D6:0C:8B:4E:30:A4:35:14:8C:D7:BA:6C:CE:FE:5B:E7:CE:FE:6F:B5"]
+      }
+    }]
