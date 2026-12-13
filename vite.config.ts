@@ -23,13 +23,14 @@ export default defineConfig(() => {
         manifest: {
           id: '/',
           lang: 'id',
-          name: 'Jejak Sobat Kecil - Hexago Park',
+          name: 'Jejak Sobat Kecil',
           short_name: 'Jejak Sobat',
           description:
             'Game edukasi anak usia 4-6 tahun Jejak Sobat Kecil - Hexago Park: Petualangan Satwa Cilik.',
           theme_color: '#FFA930',
           background_color: '#FFB830',
-          display: 'standalone',
+          display: 'fullscreen',
+          display_override: ['fullscreen', 'standalone'],
           start_url: '/',
           scope: '/',
           icons: [
@@ -49,6 +50,7 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
+          navigateFallbackDenylist: [/^\/\.well-known\//],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           runtimeCaching: [
             {
