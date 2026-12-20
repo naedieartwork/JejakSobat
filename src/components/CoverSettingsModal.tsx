@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Check,
@@ -8,6 +8,8 @@ import {
   Info,
   KeyRound,
   Keyboard,
+  Loader2,
+  Lock,
   Mic,
   Music,
   RotateCcw,
@@ -20,12 +22,16 @@ import {
 } from 'lucide-react';
 import {
   ControlMode,
+  formatLicenseTypeSummary,
   GameSettings,
   getDefaultGameSettings,
   isKeyboardControlEnabled,
+  isSchoolLicenseActive,
   loadGameSettings,
+  resetLicenseSettings,
   updateGameSettings,
 } from '../utils/gameSettings';
+import { activateSchoolLicense } from '../utils/licenseService';
 import { playSoftChime } from '../utils/speech';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -34,6 +40,8 @@ export type SettingsTabId = 'suara' | 'kontrol' | 'lisensi' | 'tentang';
 interface CoverSettingsModalProps {
   onClose: () => void;
   onAudioSettingsApplied?: (settings: GameSettings) => void;
+  initialTab?: SettingsTabId;
+  autoFocusLicenseInput?: boolean;
 }
 
 /**
@@ -109,17 +117,35 @@ const TABS: Array<{
 export const CoverSettingsModal: React.FC<CoverSettingsModalProps> = ({
   onClose,
   onAudioSettingsApplied,
+  initialTab = 'suara',
+  autoFocusLicenseInput = false,
 }) => {
-  const [activeTab, setActiveTab] = useState<SettingsTabId>('suara');
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
   const [settings, setSettings] = useState<GameSettings>(() =>
     loadGameSettings()
   );
+  const licenseInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (!autoFocusLicenseInput || activeTab !== 'lisensi') return;
+    const focusTimer = window.setTimeout(() => {
+      licenseInputRef.current?.focus();
+    }, 120);
+    return () => window.clearTimeout(focusTimer);
+  }, [autoFocusLicenseInput, activeTab]);
+
   const [activationInput, setActivationInput] = useState('');
   const [licenseFeedback, setLicenseFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
   } | null>(null);
   const [copiedDeviceId, setCopiedDeviceId] = useState(false);
+  const [isActivatingLicense, setIsActivatingLicense] = useState(false);
+  const isActivatingRef = useRef(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -214,39 +240,69 @@ export const CoverSettingsModal: React.FC<CoverSettingsModalProps> = ({
     window.setTimeout(() => setCopiedDeviceId(false), 1800);
   };
 
-  const handleActivateLicense = (e: React.FormEvent) => {
+  const handleActivateLicense = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isActivatingRef.current) return;
+
     playSoftChime('tap');
     const normalized = activationInput.trim().toUpperCase();
     if (!normalized) {
       setLicenseFeedback({
         type: 'error',
-        message: 'Masukkan kode aktivasi terlebih dahulu (contoh: HEXAGO-2026-PAUD).',
+        message: 'Masukkan kode aktivasi terlebih dahulu.',
       });
       return;
     }
 
-    const isValidFormat = /^(HEXAGO|HXG)-[A-Z0-9]{3,}(-[A-Z0-9]{2,})?$/.test(
-      normalized
-    );
-    if (!isValidFormat) {
-      setLicenseFeedback({
-        type: 'error',
-        message:
-          'Format kode belum sesuai. Gunakan awalan HXG- atau HEXAGO- (minimal 8 karakter).',
-      });
-      return;
-    }
+    isActivatingRef.current = true;
+    setIsActivatingLicense(true);
+    setLicenseFeedback(null);
 
-    applyPatch({
-      licenseCode: normalized,
-      licenseLabel: 'Aktif · Lisensi Penuh Lembaga PAUD/TK',
-      licenseValidity: 'Aktif Penuh (Terverifikasi Lokal)',
-    });
+    try {
+      const result = await activateSchoolLicense(normalized, settings.deviceId);
+      if (result.ok) {
+        const displayLabel = result.edition.toLowerCase().startsWith('aktif')
+          ? result.edition
+          : `Aktif · ${result.edition}`;
+
+        applyPatch({
+          licenseCode: result.licenseCode,
+          licenseLabel: displayLabel,
+          licenseValidity: result.validityLabel,
+          licenseSchoolName: result.schoolName,
+          licenseEdition: result.edition,
+          licenseType: result.licenseType,
+          licenseMaxDevices: result.maxDevices,
+          licenseExpiresAt: result.expiresAtRaw,
+          licenseDeviceId: result.deviceId,
+        });
+        setActivationInput('');
+        setLicenseFeedback({
+          type: 'success',
+          message: result.message,
+        });
+      } else {
+        setLicenseFeedback({
+          type: 'error',
+          message: result.message,
+        });
+      }
+    } finally {
+      isActivatingRef.current = false;
+      setIsActivatingLicense(false);
+    }
+  };
+
+  const handleResetLicense = () => {
+    if (isActivatingRef.current) return;
+    playSoftChime('tap');
+    const updated = resetLicenseSettings();
+    setSettings(updated);
     setActivationInput('');
+    onAudioSettingsApplied?.(updated);
     setLicenseFeedback({
       type: 'success',
-      message: `Kode ${normalized} berhasil diterapkan pada perangkat ini.`,
+      message: 'Status lisensi dikembalikan ke non-aktivasi (mode gratis terbatas).',
     });
   };
 
@@ -669,64 +725,134 @@ export const CoverSettingsModal: React.FC<CoverSettingsModalProps> = ({
           )}
 
           {/* MENU 3: LISENSI */}
-          {activeTab === 'lisensi' && (
-            <section
-              role="tabpanel"
-              id="settings-panel-lisensi"
-              aria-labelledby="settings-tab-lisensi"
-              className="flex flex-col gap-4"
-            >
-              <div className="rounded-2xl bg-emerald-50/75 border-2 border-emerald-200 p-4 flex flex-col gap-3">
-                <div className="flex items-center gap-2.5">
-                  <CheckCircle2
-                    className="w-6 h-6 text-emerald-600 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <div>
-                    <div className="font-display font-bold text-base text-emerald-950 leading-tight">
-                      {settings.licenseLabel}
-                    </div>
-                    <p className="font-body font-semibold text-xs text-emerald-800 m-0">
-                      Masa Berlaku: {settings.licenseValidity}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="pt-2.5 border-t border-emerald-200/80 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="font-body font-bold text-[11px] uppercase tracking-wider text-emerald-800/80">
-                      ID Perangkat
-                    </div>
-                    <div className="font-mono font-bold text-sm sm:text-base text-[#4A2210] tabular-nums">
-                      {settings.deviceId}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleCopyDeviceId}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100/70 border-2 border-emerald-300 text-emerald-900 font-display font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-emerald-700"
-                  >
-                    {copiedDeviceId ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-                        <span>Tersalin</span>
-                      </>
+          {activeTab === 'lisensi' && (() => {
+            const isLicenseActive = isSchoolLicenseActive(settings);
+            const licenseTypeSummary = formatLicenseTypeSummary(
+              settings.licenseType,
+              settings.licenseMaxDevices
+            );
+            return (
+              <section
+                role="tabpanel"
+                id="settings-panel-lisensi"
+                aria-labelledby="settings-tab-lisensi"
+                className="flex flex-col gap-4"
+              >
+                <div
+                  className={`rounded-2xl border-2 p-4 flex flex-col gap-3 ${
+                    isLicenseActive
+                      ? 'bg-emerald-50/75 border-emerald-200'
+                      : 'bg-amber-50/85 border-amber-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    {isLicenseActive ? (
+                      <CheckCircle2
+                        className="w-6 h-6 text-emerald-600 shrink-0"
+                        aria-hidden="true"
+                      />
                     ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Salin ID</span>
-                      </>
+                      <Lock
+                        className="w-6 h-6 text-amber-700 shrink-0"
+                        aria-hidden="true"
+                      />
                     )}
-                  </button>
-                </div>
-
-                {settings.licenseCode && (
-                  <div className="pt-2 border-t border-emerald-200/70 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-2">
-                    <span>Kode Terdaftar</span>
-                    <span className="font-mono font-bold">{settings.licenseCode}</span>
+                    <div className="min-w-0">
+                      <div
+                        className={`font-display font-bold text-base leading-tight ${
+                          isLicenseActive ? 'text-emerald-950' : 'text-[#4A2210]'
+                        }`}
+                      >
+                        {settings.licenseLabel}
+                      </div>
+                      {isLicenseActive && licenseTypeSummary && (
+                        <div className="font-display font-bold text-xs text-emerald-700 mt-0.5">
+                          {licenseTypeSummary}
+                        </div>
+                      )}
+                      <p
+                        className={`font-body font-semibold text-xs m-0 ${
+                          isLicenseActive ? 'text-emerald-800 mt-0.5' : 'text-amber-900'
+                        }`}
+                      >
+                        {isLicenseActive
+                          ? `Masa Berlaku: ${settings.licenseValidity}`
+                          : `Akses Gratis: ${settings.licenseValidity}`}
+                      </p>
+                    </div>
                   </div>
-                )}
-              </div>
+
+                  <div
+                    className={`pt-2.5 border-t flex flex-wrap items-center justify-between gap-2 ${
+                      isLicenseActive
+                        ? 'border-emerald-200/80'
+                        : 'border-amber-300/75'
+                    }`}
+                  >
+                    <div>
+                      <div
+                        className={`font-body font-bold text-[11px] uppercase tracking-wider ${
+                          isLicenseActive
+                            ? 'text-emerald-800/80'
+                            : 'text-amber-900/80'
+                        }`}
+                      >
+                        ID Perangkat
+                      </div>
+                      <div className="font-mono font-bold text-sm sm:text-base text-[#4A2210] tabular-nums">
+                        {settings.deviceId}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyDeviceId}
+                      className={`min-h-[38px] px-3 py-1.5 rounded-xl bg-white border-2 font-display font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        isLicenseActive
+                          ? 'hover:bg-emerald-100/70 border-emerald-300 text-emerald-900 focus-visible:outline-2 focus-visible:outline-emerald-700'
+                          : 'hover:bg-amber-100/70 border-amber-300 text-[#4A2210] focus-visible:outline-2 focus-visible:outline-amber-600'
+                      }`}
+                    >
+                      {copiedDeviceId ? (
+                        <>
+                          <Check
+                            className={`w-3.5 h-3.5 ${
+                              isLicenseActive ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>Tersalin</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Salin ID</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {isLicenseActive &&
+                    (settings.licenseSchoolName || settings.licenseCode) && (
+                      <div className="pt-2 border-t border-emerald-200/70 flex flex-col gap-1.5 text-xs font-semibold text-emerald-900">
+                        {settings.licenseSchoolName && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span>Lembaga / Sekolah</span>
+                            <span className="font-display font-bold text-right">
+                              {settings.licenseSchoolName}
+                            </span>
+                          </div>
+                        )}
+                        {settings.licenseCode && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span>Kode Terdaftar</span>
+                            <span className="font-mono font-bold">
+                              {settings.licenseCode}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                </div>
 
               {/* Activation Code Input Form */}
               <form
@@ -738,27 +864,37 @@ export const CoverSettingsModal: React.FC<CoverSettingsModalProps> = ({
                   className="font-display font-bold text-sm text-[#4A2210] inline-flex items-center gap-1.5"
                 >
                   <KeyRound className="w-4 h-4 text-amber-700" aria-hidden="true" />
-                  <span>Kode Aktivasi Sekolah / Lembaga (Opsional)</span>
+                  <span>Kode Aktivasi Lisensi</span>
                 </label>
 
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
+                    ref={licenseInputRef}
                     id="license-activation-input"
                     type="text"
                     value={activationInput}
+                    disabled={isActivatingLicense}
                     onChange={(e) => {
                       setActivationInput(e.target.value);
                       if (licenseFeedback) setLicenseFeedback(null);
                     }}
-                    placeholder="Contoh: HEXAGO-2026-PAUD"
                     autoComplete="off"
-                    className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-white border-2 border-amber-300 focus:border-[#4A2210] focus:outline-none font-mono font-bold text-sm text-[#4A2210] uppercase placeholder:normal-case placeholder:font-body placeholder:font-semibold placeholder:text-slate-400"
+                    className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-white border-2 border-amber-300 focus:border-[#4A2210] focus:outline-none font-mono font-bold text-sm text-[#4A2210] uppercase disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                   />
                   <button
                     type="submit"
-                    className="min-h-[44px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 active:translate-y-0.5 border-2 border-[#4A2210] text-[#4A2210] font-display font-bold text-sm shadow-[0_3px_0_#4A2210] whitespace-nowrap cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-emerald-700"
+                    disabled={isActivatingLicense}
+                    aria-busy={isActivatingLicense}
+                    className="min-h-[44px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 active:translate-y-0.5 border-2 border-[#4A2210] text-[#4A2210] font-display font-bold text-sm shadow-[0_3px_0_#4A2210] whitespace-nowrap inline-flex items-center justify-center gap-2 cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-75 disabled:cursor-not-allowed disabled:active:translate-y-0"
                   >
-                    Aktifkan
+                    {isActivatingLicense ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                        <span>Memproses...</span>
+                      </>
+                    ) : (
+                      <span>Aktifkan</span>
+                    )}
                   </button>
                 </div>
 
@@ -774,9 +910,22 @@ export const CoverSettingsModal: React.FC<CoverSettingsModalProps> = ({
                     {licenseFeedback.message}
                   </p>
                 )}
+
+                <div className="pt-1 flex items-center justify-end">
+                  <button
+                    type="button"
+                    onClick={handleResetLicense}
+                    disabled={isActivatingLicense}
+                    className="min-h-[34px] px-3 py-1 rounded-xl bg-white hover:bg-rose-50 active:translate-y-0.5 border border-slate-300 hover:border-rose-300 text-slate-600 hover:text-rose-700 font-display font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-rose-500"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Reset Lisensi</span>
+                  </button>
+                </div>
               </form>
             </section>
-          )}
+            );
+          })()}
 
           {/* MENU 4: TENTANG APLIKASI */}
           {activeTab === 'tentang' && (

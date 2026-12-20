@@ -14,6 +14,7 @@ import {
   Edit3,
   Zap,
   ArrowRight,
+  Lock,
   Swords,
 } from 'lucide-react';
 import {
@@ -40,12 +41,18 @@ import { bgMusic } from '../utils/bgMusic';
 import { briefingMusic } from '../utils/briefingMusic';
 import { victoryMusic } from '../utils/victoryMusic';
 import { playLocalVoice, stopLocalVoice } from '../utils/localVoice';
-import { getEffectiveNarrationScale } from '../utils/gameSettings';
+import {
+  getEffectiveNarrationScale,
+  isSchoolLicenseActive,
+  subscribeGameSettings,
+} from '../utils/gameSettings';
 import { playSoftChime } from '../utils/speech';
 import { playStartAdventureSound } from '../utils/soundFx';
 import { CelebrationConfetti } from './CelebrationConfetti';
 import { TapHintCursor } from './TapHintCursor';
 import { VoiceControlToggleButton } from './VoiceControlToggleButton';
+import { LicenseOfferModal } from './LicenseOfferModal';
+import { CoverSettingsModal } from './CoverSettingsModal';
 
 interface GroupModeScreenProps {
   onExitToHome: () => void;
@@ -165,6 +172,57 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
   const [tbStageIdx, setTbStageIdx] = useState<0 | 1>(0); // 0 = Bonus 2 (Makan Sehat), 1 = Bonus 1 (Kebersihan)
   const [tbStage1Partial, setTbStage1Partial] =
     useState<PartialTieBreakerStage1 | null>(null);
+
+  // License gating state (Mode Kelompok free limit s.d. Level 1)
+  const [isLicensed, setIsLicensed] = useState<boolean>(() =>
+    isSchoolLicenseActive()
+  );
+  const [licenseOfferLabel, setLicenseOfferLabel] = useState<string | null>(
+    null
+  );
+  const [isLicenseOfferOpen, setIsLicenseOfferOpen] = useState(false);
+  const [isLicenseSettingsOpen, setIsLicenseSettingsOpen] = useState(false);
+  const [hasCompletedFreeGroupLevel1, setHasCompletedFreeGroupLevel1] =
+    useState(false);
+  const pendingAdvanceAfterLicenseRef = useRef(false);
+
+  useEffect(() => {
+    setIsLicensed(isSchoolLicenseActive());
+    return subscribeGameSettings((nextSettings) => {
+      const active = isSchoolLicenseActive(nextSettings);
+      setIsLicensed(active);
+      if (active) {
+        setHasCompletedFreeGroupLevel1(false);
+      }
+    });
+  }, []);
+
+  const openGroupLicenseOffer = useCallback((blockedLabel?: string) => {
+    playSoftChime('tap');
+    setLicenseOfferLabel(blockedLabel ?? null);
+    setIsLicenseOfferOpen(true);
+  }, []);
+
+  const handleOpenLicenseSettings = useCallback(() => {
+    setIsLicenseOfferOpen(false);
+    setIsLicenseSettingsOpen(true);
+  }, []);
+
+  const handleCloseLicenseSettings = useCallback(() => {
+    setIsLicenseSettingsOpen(false);
+    if (isSchoolLicenseActive() && pendingAdvanceAfterLicenseRef.current) {
+      pendingAdvanceAfterLicenseRef.current = false;
+      setHasCompletedFreeGroupLevel1(false);
+      const nextStudent = 2;
+      setActiveStudentNum(nextStudent);
+      const nextDefaultAnimal =
+        GROUP_ANIMAL_THEMES[
+          (activeGroupIdx * 5 + nextStudent - 1) % GROUP_ANIMAL_THEMES.length
+        ];
+      setSelectedAnimalId(nextDefaultAnimal.id);
+      setPhase('ANIMAL_SELECT');
+    }
+  }, [activeGroupIdx]);
 
   // 4-Stage Animated Guide Pointer State ('idle' | 'tabs' | 'input' | 'scroll' | 'start' | 'done')
   const [guideStep, setGuideStep] = useState<SetupGuideStep>('idle');
@@ -470,6 +528,8 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
     setSelectedAnimalId(GROUP_ANIMAL_THEMES[0].id);
     setTiedGroupIds([]);
     setTieBreakerStages(null);
+    setHasCompletedFreeGroupLevel1(false);
+    pendingAdvanceAfterLicenseRef.current = false;
     setPhase('ANIMAL_SELECT');
   };
 
@@ -481,6 +541,27 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
   const selectedAnimal: GroupAnimalTheme = getGroupAnimalTheme(selectedAnimalId);
 
   const handleStartStudentTurn = (animalId?: GroupAnimalId) => {
+    const targetAnimalId = animalId ?? selectedAnimalId;
+    const targetAnimal = getGroupAnimalTheme(targetAnimalId);
+
+    if (
+      !isSchoolLicenseActive() &&
+      (hasCompletedFreeGroupLevel1 ||
+        activeGroupIdx > 0 ||
+        activeStudentNum > 1 ||
+        targetAnimal.levelOrigin > 1)
+    ) {
+      if (hasCompletedFreeGroupLevel1) {
+        pendingAdvanceAfterLicenseRef.current = true;
+      }
+      openGroupLicenseOffer(
+        hasCompletedFreeGroupLevel1
+          ? 'Level 2'
+          : `Level ${targetAnimal.levelOrigin} (${targetAnimal.shortName})`
+      );
+      return;
+    }
+
     if (animalId) {
       setSelectedAnimalId(animalId);
     }
@@ -506,6 +587,16 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
     });
     setGroups(updatedGroups);
 
+    // Enforce Mode Kelompok free limit (up to Level 1 only)
+    if (!isSchoolLicenseActive()) {
+      setHasCompletedFreeGroupLevel1(true);
+      pendingAdvanceAfterLicenseRef.current = true;
+      setSelectedAnimalId(GROUP_ANIMAL_THEMES[0].id);
+      setPhase('ANIMAL_SELECT');
+      openGroupLicenseOffer('Level 2');
+      return;
+    }
+
     if (activeStudentNum < 5) {
       const nextStudent = activeStudentNum + 1;
       setActiveStudentNum(nextStudent);
@@ -524,6 +615,10 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
     groupIdsToTieBreak: number[],
     sourceGroups: GroupTeamState[] = groups
   ) => {
+    if (!isSchoolLicenseActive()) {
+      openGroupLicenseOffer('Babak Penentuan Seri');
+      return;
+    }
     stopLocalVoice();
     bgMusic.stop();
     victoryMusic.setDucked(false);
@@ -545,6 +640,10 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
   };
 
   const handleProceedAfterGroupRecap = () => {
+    if (!isSchoolLicenseActive()) {
+      openGroupLicenseOffer('Level Berikutnya');
+      return;
+    }
     stopLocalVoice();
     bgMusic.stop();
     victoryMusic.setDucked(false);
@@ -1109,16 +1208,25 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
             <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5 mb-6">
               {GROUP_ANIMAL_THEMES.map((animal) => {
                 const isSelected = selectedAnimalId === animal.id;
+                const isAnimalLocked = !isLicensed && animal.levelOrigin > 1;
                 return (
                   <button
                     key={animal.id}
                     type="button"
                     onClick={() => {
+                      if (isAnimalLocked) {
+                        openGroupLicenseOffer(
+                          `Level ${animal.levelOrigin} (${animal.shortName})`
+                        );
+                        return;
+                      }
                       playSoftChime('tap');
                       setSelectedAnimalId(animal.id);
                     }}
                     className={`group relative rounded-2xl p-2.5 sm:p-3.5 transition-all cursor-pointer border-4 flex flex-col items-center text-center ${
-                      isSelected
+                      isAnimalLocked
+                        ? 'bg-slate-50/90 border-amber-300/80 shadow-[0_4px_0_#E2E8F0] hover:bg-amber-50'
+                        : isSelected
                         ? 'bg-gradient-to-b from-amber-50 to-yellow-100 border-amber-400 shadow-[0_6px_0_#D97706] -translate-y-1'
                         : `${animal.cardBgClass} border-slate-200 shadow-[0_4px_0_#CBD5E1] hover:-translate-y-0.5`
                     }`}
@@ -1127,10 +1235,17 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
                       <span className="bg-white px-2 py-0.5 rounded-full border border-slate-200">
                         Lv.{animal.levelOrigin}
                       </span>
-                      {isSelected && (
-                        <span className="bg-amber-500 text-white px-2 py-0.5 rounded-full">
-                          Dipilih ✓
+                      {isAnimalLocked ? (
+                        <span className="inline-flex items-center gap-0.5 bg-amber-300 text-[#4A2210] border border-[#4A2210]/40 px-1.5 py-0.5 rounded-full">
+                          <Lock className="w-2.5 h-2.5 stroke-[2.8]" aria-hidden="true" />
+                          <span>Lisensi</span>
                         </span>
+                      ) : (
+                        isSelected && (
+                          <span className="bg-amber-500 text-white px-2 py-0.5 rounded-full">
+                            Dipilih ✓
+                          </span>
+                        )
                       )}
                     </div>
 
@@ -1138,7 +1253,11 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
                       <img
                         src={animal.standardSrc}
                         alt={animal.name}
-                        className="max-h-full max-w-full object-contain drop-shadow-md group-hover:scale-105 transition-transform"
+                        className={`max-h-full max-w-full object-contain drop-shadow-md transition-transform ${
+                          isAnimalLocked
+                            ? 'opacity-65 grayscale-[30%]'
+                            : 'group-hover:scale-105'
+                        }`}
                       />
                     </div>
 
@@ -1230,8 +1349,17 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
                   onClick={() => handleStartStudentTurn()}
                   className="w-full sm:w-auto shrink-0 bg-gradient-to-b from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-white font-display font-extrabold text-base sm:text-xl px-7 py-3.5 rounded-2xl shadow-[0_6px_0_#C2410C] active:translate-y-1 active:shadow-[0_2px_0_#C2410C] transition-all border-2 border-white flex items-center justify-center gap-2.5 cursor-pointer"
                 >
-                  <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-white" />
-                  <span>Bantu Sekarang! (Siswa {activeStudentNum})</span>
+                  {hasCompletedFreeGroupLevel1 && !isLicensed ? (
+                    <>
+                      <Lock className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
+                      <span>Buka Level 2+ (Aktivasi Lisensi)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-white" />
+                      <span>Bantu Sekarang! (Siswa {activeStudentNum})</span>
+                    </>
+                  )}
                 </button>
                 <TapHintCursor />
               </div>
@@ -1762,6 +1890,29 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
               </button>
             </div>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* License Offer Pop-Up (Mode Kelompok free limit s.d. Level 1) */}
+      <AnimatePresence>
+        {isLicenseOfferOpen && (
+          <LicenseOfferModal
+            mode="group"
+            blockedLevelLabel={licenseOfferLabel ?? undefined}
+            onOpenLicenseSettings={handleOpenLicenseSettings}
+            onClose={() => setIsLicenseOfferOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Direct License Activation Settings Modal */}
+      <AnimatePresence>
+        {isLicenseSettingsOpen && (
+          <CoverSettingsModal
+            initialTab="lisensi"
+            autoFocusLicenseInput
+            onClose={handleCloseLicenseSettings}
+          />
         )}
       </AnimatePresence>
     </div>

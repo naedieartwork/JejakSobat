@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Compass,
   Home,
+  Lock,
   Play,
   Sparkles,
   Star,
@@ -24,6 +25,7 @@ import { ScreenState } from '../types/prologue';
 
 interface Level6PrepScreenProps {
   totalScore: number;
+  isLicensed?: boolean;
   onSelectScreen: (target: ScreenState, carryScore?: number) => void;
   onViewStickerBook: () => void;
 }
@@ -120,8 +122,17 @@ const LEVEL_TILES: LevelTileItem[] = [
   },
 ];
 
+const FREE_PREP_SCREENS = new Set<ScreenState>([
+  'COVER',
+  'LEVEL_1',
+  'LEVEL_2',
+  'LEVEL_3',
+  'GROUP_MODE',
+]);
+
 export const Level6PrepScreen: React.FC<Level6PrepScreenProps> = ({
   totalScore,
+  isLicensed = true,
   onSelectScreen,
   onViewStickerBook,
 }) => {
@@ -185,7 +196,14 @@ export const Level6PrepScreen: React.FC<Level6PrepScreenProps> = ({
               <div className="font-display font-bold text-base sm:text-lg text-emerald-950 flex items-center gap-2 flex-wrap">
                 <span>Level 6: Padang Sabana</span>
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-300 text-amber-950 text-xs font-extrabold">
-                  Siap Dimainkan
+                  {isLicensed ? (
+                    'Siap Dimainkan'
+                  ) : (
+                    <>
+                      <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>Perlu Lisensi</span>
+                    </>
+                  )}
                 </span>
               </div>
               <p className="text-xs sm:text-sm font-bold text-slate-600 m-0">
@@ -194,8 +212,12 @@ export const Level6PrepScreen: React.FC<Level6PrepScreenProps> = ({
             </div>
           </div>
           <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-950 bg-amber-300 border border-amber-500 rounded-xl px-3.5 py-2 shrink-0 shadow-[0_2px_0_#d97706]">
-            <Play className="w-4 h-4 fill-amber-950 shrink-0" aria-hidden="true" />
-            <span>Main Level 6</span>
+            {isLicensed ? (
+              <Play className="w-4 h-4 fill-amber-950 shrink-0" aria-hidden="true" />
+            ) : (
+              <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>{isLicensed ? 'Main Level 6' : 'Buka Lisensi'}</span>
           </div>
         </button>
 
@@ -239,48 +261,75 @@ export const Level6PrepScreen: React.FC<Level6PrepScreenProps> = ({
             Pilih Level untuk Bermain Lagi:
           </h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            {LEVEL_TILES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  if (item.screen) {
-                    onSelectScreen(item.screen, 0);
-                  }
-                }}
-                className={`group rounded-2xl border-2 p-2.5 flex items-center gap-2.5 text-left transition-all cursor-pointer active:translate-y-0.5 focus-visible:outline-4 focus-visible:outline-emerald-700 ${
-                  item.isBonus
-                    ? 'bg-amber-50 hover:bg-amber-100 border-amber-300'
-                    : 'bg-emerald-50/75 hover:bg-emerald-100/90 border-emerald-200'
-                }`}
-              >
-                <div className="w-11 h-11 rounded-xl bg-white border border-slate-200/80 p-1 flex items-center justify-center shrink-0 shadow-2xs">
-                  <img
-                    src={item.imageSrc}
-                    alt={item.subtitle}
-                    referrerPolicy="no-referrer"
-                    draggable={false}
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="font-display font-bold text-xs sm:text-sm text-emerald-950 flex items-center gap-1">
-                    <span className="truncate">{item.label}</span>
-                    <CheckCircle2
-                      className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+            {LEVEL_TILES.map((item) => {
+              const isTileLocked =
+                !isLicensed &&
+                Boolean(item.screen) &&
+                !FREE_PREP_SCREENS.has(item.screen as ScreenState);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.screen) {
+                      onSelectScreen(item.screen, 0);
+                    }
+                  }}
+                  className={`group rounded-2xl border-2 p-2.5 flex items-center gap-2.5 text-left transition-all cursor-pointer active:translate-y-0.5 focus-visible:outline-4 focus-visible:outline-emerald-700 ${
+                    isTileLocked
+                      ? 'bg-slate-50/90 hover:bg-amber-50 border-amber-300/80'
+                      : item.isBonus
+                      ? 'bg-amber-50 hover:bg-amber-100 border-amber-300'
+                      : 'bg-emerald-50/75 hover:bg-emerald-100/90 border-emerald-200'
+                  }`}
+                >
+                  <div className="relative w-11 h-11 rounded-xl bg-white border border-slate-200/80 p-1 flex items-center justify-center shrink-0 shadow-2xs">
+                    <img
+                      src={item.imageSrc}
+                      alt={item.subtitle}
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      className={`w-full h-full object-contain ${
+                        isTileLocked ? 'opacity-65 grayscale-[30%]' : ''
+                      }`}
+                    />
+                    {isTileLocked && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-amber-400 border border-[#4A2210] text-[#4A2210] flex items-center justify-center shadow-xs"
+                      >
+                        <Lock className="w-2.5 h-2.5 stroke-[2.8]" />
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-display font-bold text-xs sm:text-sm text-emerald-950 flex items-center gap-1">
+                      <span className="truncate">{item.label}</span>
+                      {!isTileLocked && (
+                        <CheckCircle2
+                          className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <div className="text-[11px] font-bold text-slate-600 truncate">
+                      {item.subtitle}
+                    </div>
+                  </div>
+                  {isTileLocked ? (
+                    <Lock
+                      className="w-4 h-4 text-amber-700 shrink-0"
                       aria-hidden="true"
                     />
-                  </div>
-                  <div className="text-[11px] font-bold text-slate-600 truncate">
-                    {item.subtitle}
-                  </div>
-                </div>
-                <Play
-                  className="w-4 h-4 text-emerald-700 opacity-75 group-hover:opacity-100 shrink-0"
-                  aria-hidden="true"
-                />
-              </button>
-            ))}
+                  ) : (
+                    <Play
+                      className="w-4 h-4 text-emerald-700 opacity-75 group-hover:opacity-100 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
 

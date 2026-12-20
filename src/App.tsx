@@ -24,6 +24,8 @@ import { Level9Game } from './components/Level9Game';
 import { Level6PrepScreen } from './components/Level6PrepScreen';
 import { GroupModeScreen } from './components/GroupModeScreen';
 import { VoiceControlHUD } from './components/VoiceControlHUD';
+import { LicenseOfferModal } from './components/LicenseOfferModal';
+import { CoverSettingsModal } from './components/CoverSettingsModal';
 import { ScreenState } from './types/prologue';
 import { playSoftChime } from './utils/speech';
 import { stopLocalVoice } from './utils/localVoice';
@@ -35,7 +37,9 @@ import { ambientAudio } from './utils/ambientAudio';
 import { coverPrologMusic } from './utils/coverPrologMusic';
 import {
   GameSettings,
+  isSchoolLicenseActive,
   loadGameSettings,
+  subscribeGameSettings,
   updateGameSettings,
 } from './utils/gameSettings';
 import {
@@ -62,6 +66,26 @@ export default function App() {
     loadFlawlessStickerIds()
   );
   const [openStickerBookOnCover, setOpenStickerBookOnCover] = useState(false);
+  const [isLicensed, setIsLicensed] = useState<boolean>(() =>
+    isSchoolLicenseActive()
+  );
+  const [licenseOffer, setLicenseOffer] = useState<{
+    mode: 'solo' | 'group';
+    blockedLevelLabel?: string;
+    pendingTarget?: { screen: ScreenState; score: number };
+  } | null>(null);
+  const [isLicenseSettingsOpen, setIsLicenseSettingsOpen] = useState(false);
+  const [pendingSoloAfterActivation, setPendingSoloAfterActivation] = useState<{
+    screen: ScreenState;
+    score: number;
+  } | null>(null);
+
+  useEffect(() => {
+    setIsLicensed(isSchoolLicenseActive());
+    return subscribeGameSettings((nextSettings) => {
+      setIsLicensed(isSchoolLicenseActive(nextSettings));
+    });
+  }, []);
 
   // Continuous Cover & Prologue MP3 BGM lifecycle
   useEffect(() => {
@@ -186,92 +210,98 @@ export default function App() {
     setScreen('LEVEL_3');
   };
 
-  const handleGoToLevel4 = (completedScore: number) => {
+  const LOCKED_SOLO_LABELS: Partial<Record<ScreenState, string>> = {
+    LEVEL_4: 'Level 4',
+    LEVEL_5: 'Level 5',
+    LEVEL_BONUS: 'Level Bonus',
+    LEVEL_6: 'Level 6',
+    LEVEL_7: 'Level 7',
+    LEVEL_8: 'Level 8',
+    LEVEL_BONUS_2: 'Level Bonus 2',
+    LEVEL_9: 'Level 9',
+  };
+
+  const navigateSoloScreen = (target: ScreenState, completedScore: number) => {
+    const lockedLabel = LOCKED_SOLO_LABELS[target];
+    if (lockedLabel && !isSchoolLicenseActive()) {
+      playSoftChime('tap');
+      setLicenseOffer({
+        mode: 'solo',
+        blockedLevelLabel: lockedLabel,
+        pendingTarget: { screen: target, score: completedScore },
+      });
+      return;
+    }
+
     stopLocalVoice();
+    bgMusic.stop();
     victoryMusic.stop();
+    ambientAudio.stop();
     playSoftChime('tap');
     setLevelBaseScore(completedScore);
-    setScreen('LEVEL_4');
+    setOpenStickerBookOnCover(false);
+    setScreen(target);
+  };
+
+  const handleGoToLevel4 = (completedScore: number) => {
+    navigateSoloScreen('LEVEL_4', completedScore);
   };
 
   const handleGoToLevel5 = (completedScore: number) => {
-    stopLocalVoice();
-    victoryMusic.stop();
-    playSoftChime('tap');
-    setLevelBaseScore(completedScore);
-    setScreen('LEVEL_5');
+    navigateSoloScreen('LEVEL_5', completedScore);
   };
 
   const handleGoToBonusLevel = (completedScore: number) => {
-    stopLocalVoice();
-    victoryMusic.stop();
-    playSoftChime('tap');
-    setLevelBaseScore(completedScore);
-    setScreen('LEVEL_BONUS');
+    navigateSoloScreen('LEVEL_BONUS', completedScore);
   };
 
   const handleGoToLevel6 = (completedScore: number) => {
-    stopLocalVoice();
-    bgMusic.stop();
-    victoryMusic.stop();
-    ambientAudio.stop();
-    playSoftChime('tap');
-    setLevelBaseScore(completedScore);
-    setScreen('LEVEL_6');
+    navigateSoloScreen('LEVEL_6', completedScore);
   };
 
   const handleGoToLevel7 = (completedScore: number) => {
-    stopLocalVoice();
-    bgMusic.stop();
-    victoryMusic.stop();
-    ambientAudio.stop();
-    playSoftChime('tap');
-    setLevelBaseScore(completedScore);
-    setScreen('LEVEL_7');
+    navigateSoloScreen('LEVEL_7', completedScore);
   };
 
   const handleGoToLevel8 = (completedScore: number) => {
-    stopLocalVoice();
-    bgMusic.stop();
-    victoryMusic.stop();
-    ambientAudio.stop();
-    playSoftChime('tap');
-    setLevelBaseScore(completedScore);
-    setScreen('LEVEL_8');
+    navigateSoloScreen('LEVEL_8', completedScore);
   };
 
   const handleGoToBonus2Level = (completedScore: number) => {
-    stopLocalVoice();
-    bgMusic.stop();
-    victoryMusic.stop();
-    ambientAudio.stop();
-    playSoftChime('tap');
-    setLevelBaseScore(completedScore);
-    setScreen('LEVEL_BONUS_2');
+    navigateSoloScreen('LEVEL_BONUS_2', completedScore);
   };
 
   const handleGoToLevel9 = (completedScore: number) => {
-    stopLocalVoice();
-    bgMusic.stop();
-    victoryMusic.stop();
-    ambientAudio.stop();
-    playSoftChime('tap');
-    setLevelBaseScore(completedScore);
-    setScreen('LEVEL_9');
+    navigateSoloScreen('LEVEL_9', completedScore);
   };
 
   const handleSelectScreenFromPrep = (
     target: ScreenState,
     carryScore = 0
   ) => {
-    stopLocalVoice();
-    bgMusic.stop();
-    victoryMusic.stop();
-    ambientAudio.stop();
-    playSoftChime('tap');
-    setLevelBaseScore(carryScore);
-    setOpenStickerBookOnCover(false);
-    setScreen(target);
+    navigateSoloScreen(target, carryScore);
+  };
+
+  const handleOpenLicenseSettingsFromOffer = () => {
+    setPendingSoloAfterActivation(licenseOffer?.pendingTarget ?? null);
+    setLicenseOffer(null);
+    setIsLicenseSettingsOpen(true);
+  };
+
+  const handleCloseLicenseSettings = () => {
+    setIsLicenseSettingsOpen(false);
+    const pending = pendingSoloAfterActivation;
+    setPendingSoloAfterActivation(null);
+    if (pending && isSchoolLicenseActive()) {
+      stopLocalVoice();
+      bgMusic.stop();
+      victoryMusic.stop();
+      ambientAudio.stop();
+      playSoftChime('tap');
+      setLevelBaseScore(pending.score);
+      setOpenStickerBookOnCover(false);
+      setScreen(pending.screen);
+    }
   };
 
   const handleExitToCover = () => {
@@ -441,6 +471,7 @@ export default function App() {
         {screen === 'LEVEL_6_PREP' && (
           <Level6PrepScreen
             totalScore={levelBaseScore}
+            isLicensed={isLicensed}
             onSelectScreen={handleSelectScreenFromPrep}
             onViewStickerBook={handleViewStickerBookFromVictory}
           />
@@ -449,6 +480,30 @@ export default function App() {
           <GroupModeScreen onExitToHome={handleExitToCover} />
         )}
       </ParkBackground>
+
+      {/* Global License Offer Pop-Up (Mode Solo free limit s.d. Level 3) */}
+      <AnimatePresence>
+        {licenseOffer && (
+          <LicenseOfferModal
+            mode={licenseOffer.mode}
+            blockedLevelLabel={licenseOffer.blockedLevelLabel}
+            onOpenLicenseSettings={handleOpenLicenseSettingsFromOffer}
+            onClose={() => setLicenseOffer(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Direct License Activation Settings Modal */}
+      <AnimatePresence>
+        {isLicenseSettingsOpen && (
+          <CoverSettingsModal
+            initialTab="lisensi"
+            autoFocusLicenseInput
+            onClose={handleCloseLicenseSettings}
+            onAudioSettingsApplied={handleSyncSettingsFromCover}
+          />
+        )}
+      </AnimatePresence>
 
       {/* Global Voice Control Command Badge ("🎙️ Atas!", "🎙️ Bawah!", "🎙️ Kanan!", "🎙️ Kiri!", "🎙️ Oke!") & Offline Toast */}
       <VoiceControlHUD />

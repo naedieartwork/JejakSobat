@@ -49,6 +49,12 @@ export interface GameSettings {
   licenseCode: string;
   licenseLabel: string;
   licenseValidity: string;
+  licenseSchoolName: string;
+  licenseEdition: string;
+  licenseType: string;
+  licenseMaxDevices: number | null;
+  licenseExpiresAt: string;
+  licenseDeviceId: string;
 }
 
 const SETTINGS_STORAGE_KEY = 'hexago_park_settings_v1';
@@ -91,8 +97,14 @@ export function getDefaultGameSettings(): GameSettings {
     controlMode: 'touch_keyboard',
     deviceId: getOrCreateDeviceId(),
     licenseCode: '',
-    licenseLabel: 'Aktif · Edisi Edukasi PAUD/TK',
-    licenseValidity: 'Aktif Penuh (Tanpa Batas Waktu)',
+    licenseLabel: 'Belum Aktif · Mode Gratis Terbatas',
+    licenseValidity: 'Solo s.d. Level 3 · Kelompok s.d. Level 1',
+    licenseSchoolName: '',
+    licenseEdition: '',
+    licenseType: '',
+    licenseMaxDevices: null,
+    licenseExpiresAt: '',
+    licenseDeviceId: '',
   };
 }
 
@@ -177,7 +189,50 @@ export function loadGameSettings(): GameSettings {
         parsed.licenseValidity.trim()
           ? parsed.licenseValidity
           : defaults.licenseValidity,
+      licenseSchoolName:
+        typeof parsed.licenseSchoolName === 'string'
+          ? parsed.licenseSchoolName.trim()
+          : defaults.licenseSchoolName,
+      licenseEdition:
+        typeof parsed.licenseEdition === 'string'
+          ? parsed.licenseEdition.trim()
+          : defaults.licenseEdition,
+      licenseType:
+        typeof parsed.licenseType === 'string'
+          ? parsed.licenseType.trim()
+          : defaults.licenseType,
+      licenseMaxDevices:
+        typeof parsed.licenseMaxDevices === 'number' &&
+        Number.isFinite(parsed.licenseMaxDevices) &&
+        parsed.licenseMaxDevices > 0
+          ? Math.floor(parsed.licenseMaxDevices)
+          : defaults.licenseMaxDevices,
+      licenseExpiresAt:
+        typeof parsed.licenseExpiresAt === 'string'
+          ? parsed.licenseExpiresAt.trim()
+          : defaults.licenseExpiresAt,
+      licenseDeviceId:
+        typeof parsed.licenseDeviceId === 'string'
+          ? parsed.licenseDeviceId.trim()
+          : defaults.licenseDeviceId,
     };
+
+    // Ensure non-activated or expired stored state never displays legacy "Aktif Penuh" defaults
+    if (!isSchoolLicenseActive(cachedSettings)) {
+      cachedSettings = {
+        ...cachedSettings,
+        licenseCode: '',
+        licenseLabel: defaults.licenseLabel,
+        licenseValidity: defaults.licenseValidity,
+        licenseSchoolName: '',
+        licenseEdition: '',
+        licenseType: '',
+        licenseMaxDevices: null,
+        licenseExpiresAt: '',
+        licenseDeviceId: '',
+      };
+    }
+
     return cachedSettings;
   } catch {
     cachedSettings = defaults;
@@ -219,6 +274,65 @@ export function updateGameSettings(
   return next;
 }
 
+export function resetLicenseSettings(): GameSettings {
+  const defaults = getDefaultGameSettings();
+  return updateGameSettings({
+    licenseCode: '',
+    licenseLabel: defaults.licenseLabel,
+    licenseValidity: defaults.licenseValidity,
+    licenseSchoolName: '',
+    licenseEdition: '',
+    licenseType: '',
+    licenseMaxDevices: null,
+    licenseExpiresAt: '',
+    licenseDeviceId: '',
+  });
+}
+
+export function formatLicenseTypeSummary(
+  licenseType: string,
+  maxDevices: number | null
+): string {
+  const cleanedType = licenseType.trim();
+  const lower = cleanedType.toLowerCase();
+
+  let typeLabel = '';
+  if (lower === 'public' || lower === 'publik' || lower === 'umum') {
+    typeLabel = 'Publik';
+  } else if (
+    lower === 'school' ||
+    lower === 'sekolah' ||
+    lower === 'institution' ||
+    lower === 'lembaga'
+  ) {
+    typeLabel = 'Sekolah';
+  } else if (
+    lower === 'personal' ||
+    lower === 'individu' ||
+    lower === 'pribadi'
+  ) {
+    typeLabel = 'Personal';
+  } else if (lower === 'family' || lower === 'keluarga') {
+    typeLabel = 'Keluarga';
+  } else if (cleanedType) {
+    typeLabel = cleanedType
+      .split(/[\s_-]+/)
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+      .join(' ');
+  }
+
+  const limitLabel =
+    typeof maxDevices === 'number' && Number.isFinite(maxDevices) && maxDevices > 0
+      ? `Maks. ${Math.floor(maxDevices)} Perangkat`
+      : '';
+
+  if (typeLabel && limitLabel) {
+    return `${typeLabel} • ${limitLabel}`;
+  }
+  return typeLabel || limitLabel;
+}
+
 export function subscribeGameSettings(
   listener: SettingsListener
 ): () => void {
@@ -239,3 +353,42 @@ export function getEffectiveNarrationScale(): number {
   if (s.narrationMuted || s.narrationVolume <= 0) return 0;
   return s.narrationVolume / 100;
 }
+
+const PERMANENT_EXPIRY_TOKENS = new Set([
+  'lifetime',
+  'permanent',
+  'selamanya',
+  'tanpa batas',
+]);
+
+/**
+ * Returns true only when a school/institution license has been successfully
+ * activated via Supabase RPC on this device and has not expired.
+ * Never checks licenseLabel because it carries a friendly display default.
+ */
+export function isSchoolLicenseActive(
+  settings: GameSettings = loadGameSettings()
+): boolean {
+  const code = settings.licenseCode.trim();
+  const schoolName = settings.licenseSchoolName.trim();
+  if (!code || !schoolName) {
+    return false;
+  }
+
+  const boundDevice = settings.licenseDeviceId.trim().toUpperCase();
+  const currentDevice = settings.deviceId.trim().toUpperCase();
+  if (boundDevice && currentDevice && boundDevice !== currentDevice) {
+    return false;
+  }
+
+  const rawExpiry = settings.licenseExpiresAt.trim();
+  if (rawExpiry && !PERMANENT_EXPIRY_TOKENS.has(rawExpiry.toLowerCase())) {
+    const parsedMs = Date.parse(rawExpiry);
+    if (Number.isFinite(parsedMs) && parsedMs < Date.now()) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
