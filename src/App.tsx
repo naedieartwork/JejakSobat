@@ -25,7 +25,12 @@ import { Level6PrepScreen } from './components/Level6PrepScreen';
 import { GroupModeScreen } from './components/GroupModeScreen';
 import { VoiceControlHUD } from './components/VoiceControlHUD';
 import { LicenseOfferModal } from './components/LicenseOfferModal';
+import { LicensePurchaseModal } from './components/LicensePurchaseModal';
 import { CoverSettingsModal } from './components/CoverSettingsModal';
+import {
+  DEFAULT_PURCHASE_DURATION_DAYS,
+  DEFAULT_PURCHASE_LICENSE_TYPE,
+} from './data/licensePackages';
 import { ScreenState } from './types/prologue';
 import { playSoftChime } from './utils/speech';
 import { stopLocalVoice } from './utils/localVoice';
@@ -75,6 +80,7 @@ export default function App() {
     pendingTarget?: { screen: ScreenState; score: number };
   } | null>(null);
   const [isLicenseSettingsOpen, setIsLicenseSettingsOpen] = useState(false);
+  const [isLicensePurchaseOpen, setIsLicensePurchaseOpen] = useState(false);
   const [pendingSoloAfterActivation, setPendingSoloAfterActivation] = useState<{
     screen: ScreenState;
     score: number;
@@ -288,6 +294,17 @@ export default function App() {
     setIsLicenseSettingsOpen(true);
   };
 
+  const handleOpenPurchaseFromOffer = () => {
+    setPendingSoloAfterActivation(licenseOffer?.pendingTarget ?? null);
+    setLicenseOffer(null);
+    setIsLicensePurchaseOpen(true);
+  };
+
+  const handleBackToActivateFromPurchase = () => {
+    setIsLicensePurchaseOpen(false);
+    setIsLicenseSettingsOpen(true);
+  };
+
   const handleCloseLicenseSettings = () => {
     setIsLicenseSettingsOpen(false);
     const pending = pendingSoloAfterActivation;
@@ -488,7 +505,21 @@ export default function App() {
             mode={licenseOffer.mode}
             blockedLevelLabel={licenseOffer.blockedLevelLabel}
             onOpenLicenseSettings={handleOpenLicenseSettingsFromOffer}
+            onOpenPurchase={handleOpenPurchaseFromOffer}
             onClose={() => setLicenseOffer(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* License Purchase Modal (Default: Publik, 3 Hari, active deviceId) */}
+      <AnimatePresence>
+        {isLicensePurchaseOpen && (
+          <LicensePurchaseModal
+            deviceId={loadGameSettings().deviceId}
+            initialLicenseType={DEFAULT_PURCHASE_LICENSE_TYPE}
+            initialDurationDays={DEFAULT_PURCHASE_DURATION_DAYS}
+            onBackToActivateCode={handleBackToActivateFromPurchase}
+            onClose={() => setIsLicensePurchaseOpen(false)}
           />
         )}
       </AnimatePresence>

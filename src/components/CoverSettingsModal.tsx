@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
   Music,
   RotateCcw,
   ShieldCheck,
+  ShoppingBag,
   Smartphone,
   Sparkles,
   Volume2,
@@ -34,6 +35,11 @@ import {
 import { activateSchoolLicense } from '../utils/licenseService';
 import { playSoftChime } from '../utils/speech';
 import { PWAInstallButton } from './PWAInstallButton';
+import { LicensePurchaseModal } from './LicensePurchaseModal';
+import {
+  DEFAULT_PURCHASE_DURATION_DAYS,
+  DEFAULT_PURCHASE_LICENSE_TYPE,
+} from '../data/licensePackages';
 
 export type SettingsTabId = 'suara' | 'kontrol' | 'lisensi' | 'tentang';
 
@@ -145,10 +151,12 @@ export const CoverSettingsModal: React.FC<CoverSettingsModalProps> = ({
   } | null>(null);
   const [copiedDeviceId, setCopiedDeviceId] = useState(false);
   const [isActivatingLicense, setIsActivatingLicense] = useState(false);
+  const [isPurchaseOpen, setIsPurchaseOpen] = useState(false);
   const isActivatingRef = useRef(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isPurchaseOpen) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         playSoftChime('tap');
@@ -157,7 +165,14 @@ export const CoverSettingsModal: React.FC<CoverSettingsModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [onClose, isPurchaseOpen]);
+
+  const focusLicenseInput = () => {
+    setActiveTab('lisensi');
+    window.setTimeout(() => {
+      licenseInputRef.current?.focus();
+    }, 120);
+  };
 
   const applyPatch = (patch: Partial<GameSettings>) => {
     const updated = updateGameSettings(patch);
@@ -911,7 +926,20 @@ export const CoverSettingsModal: React.FC<CoverSettingsModalProps> = ({
                   </p>
                 )}
 
-                <div className="pt-1 flex items-center justify-end">
+                <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSoftChime('tap');
+                      setIsPurchaseOpen(true);
+                    }}
+                    disabled={isActivatingLicense}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:translate-y-0.5 border-2 border-[#4A2210] text-white font-display font-bold text-xs shadow-[0_2px_0_#4A2210] inline-flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-amber-400"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Beli Lisensi</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={handleResetLicense}
@@ -1015,6 +1043,21 @@ export const CoverSettingsModal: React.FC<CoverSettingsModalProps> = ({
           </button>
         </footer>
       </motion.div>
+
+      <AnimatePresence>
+        {isPurchaseOpen && (
+          <LicensePurchaseModal
+            deviceId={settings.deviceId}
+            initialLicenseType={DEFAULT_PURCHASE_LICENSE_TYPE}
+            initialDurationDays={DEFAULT_PURCHASE_DURATION_DAYS}
+            onBackToActivateCode={() => {
+              setIsPurchaseOpen(false);
+              focusLicenseInput();
+            }}
+            onClose={() => setIsPurchaseOpen(false)}
+          />
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };

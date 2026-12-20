@@ -44,6 +44,7 @@ import { playLocalVoice, stopLocalVoice } from '../utils/localVoice';
 import {
   getEffectiveNarrationScale,
   isSchoolLicenseActive,
+  loadGameSettings,
   subscribeGameSettings,
 } from '../utils/gameSettings';
 import { playSoftChime } from '../utils/speech';
@@ -52,7 +53,12 @@ import { CelebrationConfetti } from './CelebrationConfetti';
 import { TapHintCursor } from './TapHintCursor';
 import { VoiceControlToggleButton } from './VoiceControlToggleButton';
 import { LicenseOfferModal } from './LicenseOfferModal';
+import { LicensePurchaseModal } from './LicensePurchaseModal';
 import { CoverSettingsModal } from './CoverSettingsModal';
+import {
+  DEFAULT_PURCHASE_DURATION_DAYS,
+  DEFAULT_PURCHASE_LICENSE_TYPE,
+} from '../data/licensePackages';
 
 interface GroupModeScreenProps {
   onExitToHome: () => void;
@@ -181,6 +187,7 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
     null
   );
   const [isLicenseOfferOpen, setIsLicenseOfferOpen] = useState(false);
+  const [isLicensePurchaseOpen, setIsLicensePurchaseOpen] = useState(false);
   const [isLicenseSettingsOpen, setIsLicenseSettingsOpen] = useState(false);
   const [hasCompletedFreeGroupLevel1, setHasCompletedFreeGroupLevel1] =
     useState(false);
@@ -205,6 +212,16 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
 
   const handleOpenLicenseSettings = useCallback(() => {
     setIsLicenseOfferOpen(false);
+    setIsLicenseSettingsOpen(true);
+  }, []);
+
+  const handleOpenLicensePurchase = useCallback(() => {
+    setIsLicenseOfferOpen(false);
+    setIsLicensePurchaseOpen(true);
+  }, []);
+
+  const handleBackToActivateFromPurchase = useCallback(() => {
+    setIsLicensePurchaseOpen(false);
     setIsLicenseSettingsOpen(true);
   }, []);
 
@@ -1900,7 +1917,21 @@ export const GroupModeScreen: React.FC<GroupModeScreenProps> = ({
             mode="group"
             blockedLevelLabel={licenseOfferLabel ?? undefined}
             onOpenLicenseSettings={handleOpenLicenseSettings}
+            onOpenPurchase={handleOpenLicensePurchase}
             onClose={() => setIsLicenseOfferOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* License Purchase Modal (Default: Publik, 3 Hari, active deviceId) */}
+      <AnimatePresence>
+        {isLicensePurchaseOpen && (
+          <LicensePurchaseModal
+            deviceId={loadGameSettings().deviceId}
+            initialLicenseType={DEFAULT_PURCHASE_LICENSE_TYPE}
+            initialDurationDays={DEFAULT_PURCHASE_DURATION_DAYS}
+            onBackToActivateCode={handleBackToActivateFromPurchase}
+            onClose={() => setIsLicensePurchaseOpen(false)}
           />
         )}
       </AnimatePresence>

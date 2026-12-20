@@ -1,12 +1,20 @@
 import React, { useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Crown, KeyRound, Lock, ShieldCheck, X } from 'lucide-react';
+import {
+  Crown,
+  KeyRound,
+  Lock,
+  ShieldCheck,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
 import { playSoftChime } from '../utils/speech';
 
 interface LicenseOfferModalProps {
   mode: 'solo' | 'group';
   blockedLevelLabel?: string;
   onOpenLicenseSettings: () => void;
+  onOpenPurchase?: () => void;
   onClose: () => void;
 }
 
@@ -14,6 +22,7 @@ export const LicenseOfferModal: React.FC<LicenseOfferModalProps> = ({
   mode,
   blockedLevelLabel,
   onOpenLicenseSettings,
+  onOpenPurchase,
   onClose,
 }) => {
   useEffect(() => {
@@ -122,18 +131,34 @@ export const LicenseOfferModal: React.FC<LicenseOfferModalProps> = ({
         </p>
 
         {/* Action Buttons */}
-        <div className="relative z-10 flex flex-col sm:flex-row items-stretch justify-center gap-2.5 sm:gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              playSoftChime('tap');
-              onOpenLicenseSettings();
-            }}
-            className="flex-1 min-h-[48px] px-5 py-2.5 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 hover:from-amber-200 hover:to-amber-400 active:translate-y-0.5 text-[#4A2210] font-display font-extrabold text-sm sm:text-base border-[2.5px] border-[#4A2210] shadow-[0_4px_0_#4A2210] active:shadow-[0_1px_0_#4A2210] flex items-center justify-center gap-2 cursor-pointer transition-all focus-visible:outline-4 focus-visible:outline-emerald-700"
-          >
-            <KeyRound className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" />
-            <span>Masukkan Kode</span>
-          </button>
+        <div className="relative z-10 flex flex-col gap-2.5">
+          <div className="flex flex-col sm:flex-row items-stretch justify-center gap-2.5">
+            {onOpenPurchase && (
+              <button
+                type="button"
+                onClick={() => {
+                  playSoftChime('tap');
+                  onOpenPurchase();
+                }}
+                className="flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-600 active:translate-y-0.5 text-white font-display font-extrabold text-sm sm:text-base border-[2.5px] border-[#4A2210] shadow-[0_4px_0_#4A2210] active:shadow-[0_1px_0_#4A2210] flex items-center justify-center gap-2 cursor-pointer transition-all focus-visible:outline-4 focus-visible:outline-amber-400"
+              >
+                <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" />
+                <span>Beli Lisensi</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                playSoftChime('tap');
+                onOpenLicenseSettings();
+              }}
+              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 hover:from-amber-200 hover:to-amber-400 active:translate-y-0.5 text-[#4A2210] font-display font-extrabold text-sm sm:text-base border-[2.5px] border-[#4A2210] shadow-[0_4px_0_#4A2210] active:shadow-[0_1px_0_#4A2210] flex items-center justify-center gap-2 cursor-pointer transition-all focus-visible:outline-4 focus-visible:outline-emerald-700"
+            >
+              <KeyRound className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" />
+              <span>Masukkan Kode</span>
+            </button>
+          </div>
 
           <button
             type="button"
@@ -141,7 +166,7 @@ export const LicenseOfferModal: React.FC<LicenseOfferModalProps> = ({
               playSoftChime('tap');
               onClose();
             }}
-            className="min-h-[48px] px-5 py-2.5 rounded-2xl bg-white hover:bg-amber-50 active:translate-y-0.5 text-[#4A2210] font-display font-bold text-sm sm:text-base border-[2.5px] border-amber-300 shadow-[0_3px_0_rgba(217,119,6,0.28)] active:shadow-[0_1px_0_rgba(217,119,6,0.28)] flex items-center justify-center cursor-pointer transition-all focus-visible:outline-4 focus-visible:outline-emerald-700"
+            className="w-full min-h-[44px] px-5 py-2 rounded-2xl bg-white hover:bg-amber-50 active:translate-y-0.5 text-[#4A2210] font-display font-bold text-sm sm:text-base border-[2.5px] border-amber-300 shadow-[0_3px_0_rgba(217,119,6,0.28)] active:shadow-[0_1px_0_rgba(217,119,6,0.28)] flex items-center justify-center cursor-pointer transition-all focus-visible:outline-4 focus-visible:outline-emerald-700"
           >
             Tutup
           </button>
